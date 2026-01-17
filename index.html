@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Calendário</title>
+  <style>
+    :root{
+      --bg: #ffffff;
+      --border: rgba(0,0,0,.10);
+      --text: #111111;
+      --muted: rgba(17,17,17,.45);
+      --muted2: rgba(17,17,17,.28);
+
+      /* Cor do dia selecionado (na tua imagem é um vinho escuro) */
+      --accent: #5B1F2E;
+
+      --radius: 12px;
+      --shadow: none; /* o widget da imagem é bem “flat” */
+      --pad: 14px;
+
+      --cell: 34px;
+      --gap: 8px;
+
+      --font: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial;
+    }
+
+    html, body{
+      margin:0;
+      background: transparent;
+      font-family: var(--font);
+      color: var(--text);
+    }
+
+    /* Sem espaço morto: o widget cresce só o necessário */
+    .wrap{
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 0;
+    }
+
+    .card{
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: var(--pad);
+    }
+
+    .top{
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      margin-bottom: 10px;
+    }
+
+    .navBtn{
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      color: var(--text);
+      line-height: 0;
+      user-select:none;
+    }
+    .navBtn:hover{ background: rgba(0,0,0,.02); }
+    .navBtn:active{ transform: scale(.98); }
+
+    .month{
+      font-weight: 650;
+      font-size: 16px;
+      letter-spacing: .2px;
+    }
+
+    .dow{
+      display:grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: var(--gap);
+      font-size: 12px;
+      color: var(--muted);
+      margin: 8px 0 8px;
+      text-align:center;
+    }
+
+    .grid{
+      display:grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: var(--gap);
+    }
+
+    .cell{
+      height: var(--cell);
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      border-radius: 10px;
+      font-size: 14px;
+      cursor:pointer;
+      user-select:none;
+    }
+
+    .cell.muted{
+      color: var(--muted2);
+    }
+
+    .cell.selected{
+      background: var(--accent);
+      color: #fff;
+      font-weight: 650;
+    }
+
+    .bottom{
+      margin-top: 12px;
+      display:flex;
+      justify-content:space-between;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    @media (max-width: 360px){
+      :root{ --cell: 32px; --gap: 7px; --pad: 12px; }
+      .month{ font-size: 15px; }
+      .navBtn{ width: 32px; height: 32px; }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="wrap">
+    <div class="card" role="application" aria-label="Calendário">
+      <div class="top">
+        <button class="navBtn" id="prevBtn" aria-label="Mês anterior">‹</button>
+        <div class="month" id="monthLabel">—</div>
+        <button class="navBtn" id="nextBtn" aria-label="Próximo mês">›</button>
+      </div>
+
+      <div class="dow" id="dowRow"></div>
+      <div class="grid" id="grid"></div>
+
+      <div class="bottom">
+        <div id="dateLabel">—</div>
+        <div id="timeLabel">—</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // -------- Config via URL (opcional) ----------
+    // Ex: ?accent=%235B1F2E&locale=pt-PT
+    const params = new URLSearchParams(location.search);
+    const locale = params.get("locale") || "pt-PT";
+    const accent = params.get("accent");
+    if (accent) document.documentElement.style.setProperty("--accent", accent);
+
+    // Semana começa ao Domingo (como na tua imagem: Su Mo Tu...)
+    // Em PT: Dom, Seg, Ter, Qua, Qui, Sex, Sáb
+    const DOW_PT = ["Dom","Seg","Ter","Qua","Qui","Sex","Sáb"];
+
+    const monthLabel = document.getElementById("monthLabel");
+    const grid = document.getElementById("grid");
+    const dowRow = document.getElementById("dowRow");
+    const dateLabel = document.getElementById("dateLabel");
+    const timeLabel = document.getElementById("timeLabel");
+
+    const dtfMonth = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" });
+    const dtfDate = new Intl.DateTimeFormat(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
+    const dtfTime = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hour12: false });
+
+    const now = new Date();
+    let view = new Date(now.getFullYear(), now.getMonth(), 1);
+    let selected = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    function endOfMonth(d){ return new Date(d.getFullYear(), d.getMonth()+1, 0); }
+    function sameDate(a,b){
+      return a.getFullYear()===b.getFullYear() && a.getMonth()===b.getMonth() && a.getDate()===b.getDate();
+    }
+
+    function buildDow(){
+      dowRow.innerHTML = "";
+      for (const label of DOW_PT){
+        const el = document.createElement("div");
+        el.textContent = label;
+        dowRow.appendChild(el);
+      }
+    }
+
+    function render(){
+      // "Janeiro 2026" com capitalização bonita
+      const m = dtfMonth.format(view);
+      monthLabel.textContent = m.charAt(0).toUpperCase() + m.slice(1);
+
+      // Linha em baixo: data selecionada e hora atual (como na imagem)
+      dateLabel.textContent = dtfDate.format(selected);
+      timeLabel.textContent = dtfTime.format(new Date());
+
+      grid.innerHTML = "";
+      const firstDayOfMonth = new Date(view.getFullYear(), view.getMonth(), 1);
+      const lastDayOfMonth = endOfMonth(view);
+      const daysInMonth = lastDayOfMonth.getDate();
+
+      // Domingo=0 ... Sábado=6 (como no widget da imagem)
+      const firstWeekday = firstDayOfMonth.getDay();
+
+      // Dias do mês anterior para preencher o início
+      const prevLast = new Date(view.getFullYear(), view.getMonth(), 0);
+      const prevDays = prevLast.getDate();
+
+      const totalCells = 42; // 6x7 para manter altura estável
+      for (let i=0; i<totalCells; i++){
+        const cell = document.createElement("div");
+        cell.className = "cell";
+
+        const dayNum = i - firstWeekday + 1;
+        let cellDate;
+
+        if (dayNum <= 0){
+          const num = prevDays + dayNum;
+          cell.textContent = num;
+          cell.classList.add("muted");
+          cellDate = new Date(view.getFullYear(), view.getMonth()-1, num);
+        } else if (dayNum > daysInMonth){
+          const num = dayNum - daysInMonth;
+          cell.textContent = num;
+          cell.classList.add("muted");
+          cellDate = new Date(view.getFullYear(), view.getMonth()+1, num);
+        } else {
+          cell.textContent = dayNum;
+          cellDate = new Date(view.getFullYear(), view.getMonth(), dayNum);
+        }
+
+        if (sameDate(cellDate, selected)) cell.classList.add("selected");
+
+        cell.addEventListener("click", () => {
+          selected = cellDate;
+          view = new Date(cellDate.getFullYear(), cellDate.getMonth(), 1);
+          render();
+        });
+
+        grid.appendChild(cell);
+      }
+    }
+
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      view = new Date(view.getFullYear(), view.getMonth()-1, 1);
+      render();
+    });
+
+    document.getElementById("nextBtn").addEventListener("click", () => {
+      view = new Date(view.getFullYear(), view.getMonth()+1, 1);
+      render();
+    });
+
+    // Atualiza a hora em baixo (a cada 20s chega)
+    setInterval(() => {
+      timeLabel.textContent = dtfTime.format(new Date());
+    }, 20000);
+
+    buildDow();
+    render();
+  </script>
+</body>
+</html>
